@@ -1,0 +1,63 @@
+# Описание развёртывания на Render: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: ai-career-api
+    runtime: python
+    rootDir: backend
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips="*"
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.14.6
+      - key: DATABASE_URL
+        fromDatabase:
+          name: ai-career-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: LLM_PROVIDER
+        value: anthropic
+      - key: OPENAI_API_KEY
+        sync: false
+      # Адрес сайта для ссылки в письме о восстановлении пароля
+      - key: FRONTEND_URL
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      # Адрес сайта из сервиса ai-career-web, например https://ai-career-web.onrender.com
+      - key: CORS_ORIGINS
+        sync: false
+
+  - type: web
+    name: ai-career-web
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      # Адрес сервиса ai-career-api, например https://ai-career-api.onrender.com
+      - key: VITE_API_URL
+        sync: false
+
+databases:
+  - name: ai-career-db
+    plan: free
+    databaseName: ai_career

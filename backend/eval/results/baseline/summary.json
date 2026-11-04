@@ -1,0 +1,101 @@
+{
+  "variant": "baseline",
+  "model": [
+    "holland-baseline"
+  ],
+  "cases": 30,
+  "runs": 30,
+  "errors": 0,
+  "metrics": {
+    "hit_at_1": {
+      "mean": 0.7667,
+      "ci95": [
+        0.5907,
+        0.8821
+      ]
+    },
+    "hit_at_3": {
+      "mean": 0.9333,
+      "ci95": [
+        0.7868,
+        0.9815
+      ]
+    },
+    "hit_at_5": {
+      "mean": 1.0,
+      "ci95": [
+        0.8865,
+        1.0
+      ]
+    },
+    "precision_at_5": {
+      "mean": 0.6
+    },
+    "mrr": {
+      "mean": 0.8611
+    }
+  },
+  "by_language": {
+    "ru": {
+      "n": 30,
+      "hit_at_1": 0.7667,
+      "hit_at_3": 0.9333,
+      "hit_at_5": 1.0,
+      "precision_at_5": 0.6,
+      "mrr": 0.8611
+    }
+  },
+  "by_tag": {
+    "ambiguous": {
+      "n": 2,
+      "hit_at_1": 0.5,
+      "hit_at_3": 0.5,
+      "hit_at_5": 1.0,
+      "precision_at_5": 0.4,
+      "mrr": 0.625
+    },
+    "clear": {
+      "n": 11,
+      "hit_at_1": 1.0,
+      "hit_at_3": 1.0,
+      "hit_at_5": 1.0,
+      "precision_at_5": 0.8727,
+      "mrr": 1.0
+    },
+    "mixed": {
+      "n": 6,
+      "hit_at_1": 1.0,
+      "hit_at_3": 1.0,
+      "hit_at_5": 1.0,
+      "precision_at_5": 0.7333,
+      "mrr": 1.0
+    },
+    "note-driven": {
+      "n": 7,
+      "hit_at_1": 0.4286,
+      "hit_at_3": 0.8571,
+      "hit_at_5": 1.0,
+      "precision_at_5": 0.2286,
+      "mrr": 0.6548
+    },
+    "robustness": {
+      "n": 1,
+      "hit_at_1": 0.0,
+      "hit_at_3": 1.0,
+      "hit_at_5": 1.0,
+      "precision_at_5": 0.8,
+      "mrr": 0.5
+    },
+    "tension": {
+      "n": 3,
+      "hit_at_1": 0.6667,
+      "hit_at_3": 1.0,
+      "hit_at_5": 1.0,
+      "precision_at_5": 0.2667,
+      "mrr": 0.8333
+    }
+  },
+  "cross_language_jaccard": null,
+  "latency_s_median": null,
+  "cost_usd": 0.0
+}
