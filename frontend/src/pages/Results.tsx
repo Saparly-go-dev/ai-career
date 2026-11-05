@@ -208,6 +208,9 @@ export function Results() {
                         <ol>{item.learning_path.map((text) => <li key={text}>{text}</li>)}</ol>
                       </div>
                     </div>
+                    <p className="vacancy-link">
+                      <Link to={`/vacancies?career=${item.career_slug}`}>{t("results.vacancies")}</Link>
+                    </p>
                   </li>
                 );
               })}

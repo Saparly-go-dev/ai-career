@@ -1642,3 +1642,45 @@ legend {
 main.route {
   overflow-x: clip;
 }
+
+/* --- Вакансии --- */
+
+.vacancy-company {
+  margin-bottom: 8px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.vacancy-tags {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0;
+  margin-bottom: 10px;
+}
+
+.vacancy-tags li {
+  padding: 2px 9px;
+  font-size: 0.82rem;
+  background: var(--accent-soft);
+  border-radius: 4px;
+}
+
+.career-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  font-weight: 600;
+}
+
+.vacancy-link {
+  margin: 12px 0 0;
+}
+
+.vacancy-card {
+  transition:
+    transform 0.18s ease-out,
+    box-shadow 0.18s ease-out;
+}

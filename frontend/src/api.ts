@@ -40,6 +40,15 @@ export interface Career {
   active: boolean;
 }
 
+export interface Vacancy {
+  id: number;
+  company: string;
+  city: string;
+  employment: string;
+  experience: string;
+  career: Career;
+}
+
 export interface Question {
   id: number;
   kind: "riasec" | "skill";

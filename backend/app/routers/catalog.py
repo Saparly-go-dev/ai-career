@@ -1,9 +1,10 @@
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select
+from sqlalchemy.orm import joinedload
 
 from ..deps import DB
-from ..models import Career, Question
-from ..schemas import CareerOut, QuestionOut
+from ..models import Career, Question, Vacancy
+from ..schemas import CareerOut, QuestionOut, VacancyOut
 
 router = APIRouter(tags=["catalog"])
 
@@ -19,6 +20,17 @@ def get_career(slug: str, db: DB):
     if career is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
     return career
+
+
+@router.get("/vacancies", response_model=list[VacancyOut])
+def list_vacancies(db: DB):
+    return db.scalars(
+        select(Vacancy)
+        .join(Career)
+        .where(Career.active)
+        .options(joinedload(Vacancy.career))
+        .order_by(Vacancy.id)
+    ).all()
 
 
 @router.get("/questions", response_model=list[QuestionOut])

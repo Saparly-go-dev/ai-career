@@ -19,6 +19,7 @@ import { Chat } from "./pages/Chat";
 import { History } from "./pages/History";
 import { Home } from "./pages/Home";
 import { Results } from "./pages/Results";
+import { Vacancies } from "./pages/Vacancies";
 
 function NotFound() {
   const { t } = useI18n();
@@ -39,6 +40,7 @@ createRoot(document.getElementById("root")!).render(
               <Route path="reset-password" element={<ResetPassword />} />
               <Route path="privacy" element={<Privacy />} />
               <Route path="careers" element={<Careers />} />
+              <Route path="vacancies" element={<Vacancies />} />
               <Route path="account" element={<RequireAuth><Account /></RequireAuth>} />
               <Route path="assessment" element={<RequireAuth><AssessmentPage /></RequireAuth>} />
               <Route path="results/:id" element={<RequireAuth><Results /></RequireAuth>} />

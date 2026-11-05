@@ -36,6 +36,7 @@ export function Layout() {
         <nav className={open ? "nav open" : "nav"}>
           <NavLink to="/assessment">{t("nav.assessment")}</NavLink>
           <NavLink to="/careers">{t("nav.careers")}</NavLink>
+          <NavLink to="/vacancies">{t("nav.vacancies")}</NavLink>
           <NavLink to="/chat">{t("nav.chat")}</NavLink>
           {user && <NavLink to="/history">{t("nav.history")}</NavLink>}
           {user?.role === "admin" && <NavLink to="/admin">{t("nav.admin")}</NavLink>}

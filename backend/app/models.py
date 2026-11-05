@@ -72,6 +72,21 @@ class Career(Base):
     active: Mapped[bool] = mapped_column(default=True)
 
 
+class Vacancy(Base):
+    """Демонстрационная вакансия. Название и описание берутся из связанной профессии."""
+
+    __tablename__ = "vacancies"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    career_id: Mapped[int] = mapped_column(ForeignKey("careers.id", ondelete="CASCADE"), index=True)
+    company: Mapped[str] = mapped_column(String(120))
+    city: Mapped[str] = mapped_column(String(30))
+    employment: Mapped[str] = mapped_column(String(20))
+    experience: Mapped[str] = mapped_column(String(20))
+
+    career: Mapped[Career] = relationship()
+
+
 class Question(Base):
     __tablename__ = "questions"
 

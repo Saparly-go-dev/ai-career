@@ -127,6 +127,15 @@ class CareerOut(ORMModel):
     active: bool
 
 
+class VacancyOut(ORMModel):
+    id: int
+    company: str
+    city: str
+    employment: str
+    experience: str
+    career: CareerOut
+
+
 class QuestionI18n(BaseModel):
     ru: str = Field(min_length=1, max_length=300)
     en: str = Field(min_length=1, max_length=300)
