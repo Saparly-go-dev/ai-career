@@ -4,7 +4,12 @@ os.environ["DATABASE_URL"] = "sqlite+pysqlite:///:memory:"
 os.environ["JWT_SECRET"] = "test-secret-with-enough-length-for-hs256"
 os.environ["ADMIN_EMAIL"] = "admin@example.com"
 os.environ["ADMIN_PASSWORD"] = "admin-password"
-os.environ.pop("ANTHROPIC_API_KEY", None)
+# Переменные окружения важнее файла .env: тесты не должны брать из него настоящие ключи
+# и отправлять платные запросы.
+for name in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "LLM_MODEL"):
+    os.environ[name] = ""
+os.environ["LLM_PROVIDER"] = "anthropic"
+os.environ["SMTP_HOST"] = ""
 
 import pytest
 from fastapi.testclient import TestClient
