@@ -3,7 +3,8 @@
 Варианты:
   baseline   алгоритм по кодам Холланда без LLM, запуск бесплатный;
   anthropic  реальный вызов recommend через Claude API, запросы платные;
-  openai     реальный вызов recommend через OpenAI API, запросы платные.
+  openai     реальный вызов recommend через OpenAI API, запросы платные;
+  gemini     реальный вызов recommend через Gemini API, запросы платные.
 
 Примеры (из папки backend):
   python -m eval.run_eval --variant baseline
@@ -30,7 +31,7 @@ EVAL_DIR = Path(__file__).parent
 RESULTS_DIR = EVAL_DIR / "results"
 SEED_DIR = EVAL_DIR.parent / "app" / "seed_data"
 RIASEC = "RIASEC"
-VARIANTS = ("baseline", "anthropic", "openai")
+VARIANTS = ("baseline", "anthropic", "openai", "gemini")
 HOLLAND_WEIGHTS = (3, 2, 1)
 BINARY_METRICS = ("hit_at_1", "hit_at_3", "hit_at_5")
 ALL_METRICS = (*BINARY_METRICS, "precision_at_5", "mrr")

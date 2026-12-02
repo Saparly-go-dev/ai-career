@@ -9,6 +9,9 @@ from functools import lru_cache
 
 import anthropic
 import openai
+from google import genai
+from google.genai import errors as genai_errors
+from google.genai import types as genai_types
 from pydantic import ValidationError
 
 from .config import get_settings
@@ -24,7 +27,11 @@ LANGUAGE_NAMES = {
     "tk": "Turkmen (Türkmen dili, modern Latin alphabet)",
 }
 
-DEFAULT_MODELS = {"anthropic": "claude-opus-5-5", "openai": "gpt-6.1-sol"}
+DEFAULT_MODELS = {
+    "anthropic": "claude-opus-5-5",
+    "openai": "gpt-6.1-sol",
+    "gemini": "gemini-3.8-flash",
+}
 PROVIDERS = tuple(DEFAULT_MODELS)
 
 # Цены за 1 млн токенов на ноябрь 2026 (вход, запись в кэш, чтение из кэша, выход)
@@ -37,6 +44,10 @@ PRICES = {
     "gpt-6.1-sol": (2.0, 2.0, 0.10, 10.0),
     "gpt-6.1-terra": (1.0, 1.0, 0.05, 5.0),
     "gpt-6-luna": (0.10, 0.10, 0.01, 0.50),
+    # Gemini: страницы цен из поиска на декабрь 2026, сами страницы открыть не удалось.
+    # У 3.8 Flash вводная цена до 31.12.2026, потом $1.50 и $7.50; цена кэша для неё не найдена.
+    # Цены других моделей Gemini не проверены, для них стоимость в админке не считается.
+    "gemini-3.8-flash": (0.75, 0.0, 0.075, 3.75),
 }
 
 RECOMMEND_INSTRUCTIONS = f"""\
@@ -477,7 +488,181 @@ class OpenAILLM:
 
 _OPENAI_FINAL_EVENTS = ("response.completed", "response.incomplete", "response.failed")
 
-LLM = AnthropicLLM | OpenAILLM
+# Причины остановки Gemini, которые означают отказ по правилам безопасности.
+_GEMINI_REFUSALS = {"SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "RECITATION"}
+
+
+@contextmanager
+def _gemini_errors() -> Iterator[None]:
+    try:
+        yield
+    except genai_errors.APIError as error:
+        message = str(error)
+        if error.code == 401 or "API key" in message or "API_KEY" in message:
+            raise LLMError("llm_not_configured", message) from error
+        if error.code in (429, 503):
+            raise LLMError("llm_busy", message) from error
+        raise LLMError("llm_unavailable", message) from error
+
+
+def _gemini_usage(usage) -> dict:
+    # Кэш входит в prompt_token_count, а размышления оплачиваются как выходные токены.
+    cached = (usage.cached_content_token_count or 0) if usage else 0
+    prompt = (usage.prompt_token_count or 0) if usage else 0
+    output = ((usage.candidates_token_count or 0) + (usage.thoughts_token_count or 0)) if usage else 0
+    return {
+        "input_tokens": max(0, prompt - cached),
+        "output_tokens": output,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": cached,
+    }
+
+
+def _without_additional_properties(schema):
+    """Схема без additionalProperties: лишние поля всё равно отсекает проверка на сервере."""
+    if isinstance(schema, dict):
+        return {
+            key: _without_additional_properties(value)
+            for key, value in schema.items()
+            if key != "additionalProperties"
+        }
+    if isinstance(schema, list):
+        return [_without_additional_properties(item) for item in schema]
+    return schema
+
+
+class GeminiLLM:
+    """Тот же контракт, что у AnthropicLLM, через Gemini API (пакет google-genai)."""
+
+    def __init__(self, client: genai.Client | None = None, model: str | None = None):
+        self._client = client
+        self._api_key = get_settings().gemini_api_key
+        self.model = model or DEFAULT_MODELS["gemini"]
+
+    @property
+    def client(self) -> genai.Client:
+        if self._client is None:
+            try:
+                # Gemini часто отвечает 503 при пиковой нагрузке, такой ответ стоит повторить.
+                # 429 (исчерпана квота) не повторяем: это не пройдёт само за секунды.
+                options = genai_types.HttpOptions(
+                    retry_options=genai_types.HttpRetryOptions(attempts=3, http_status_codes=[503])
+                )
+                self._client = (
+                    genai.Client(api_key=self._api_key, http_options=options)
+                    if self._api_key
+                    else genai.Client(http_options=options)
+                )
+            except ValueError as error:
+                # Без ключа SDK отказывается создавать клиента.
+                raise LLMError("llm_not_configured", str(error)) from error
+        return self._client
+
+    def _stream(self, contents, config: genai_types.GenerateContentConfig) -> Iterator[str | dict]:
+        """Отдаёт фрагменты текста, последним элементом словарь со сводкой ответа."""
+        usage = None
+        finish = None
+        blocked = None
+        model = self.model
+        with _gemini_errors():
+            for chunk in self.client.models.generate_content_stream(
+                model=self.model, contents=contents, config=config
+            ):
+                model = chunk.model_version or model
+                usage = chunk.usage_metadata or usage
+                if chunk.prompt_feedback and chunk.prompt_feedback.block_reason:
+                    blocked = chunk.prompt_feedback.block_reason
+                for candidate in chunk.candidates or []:
+                    finish = candidate.finish_reason or finish
+                    for part in (candidate.content.parts if candidate.content else None) or []:
+                        # Части с размышлениями модели пользователю не показываем.
+                        if part.text and not part.thought:
+                            yield part.text
+        yield {"model": model, "usage": usage, "finish": finish, "blocked": blocked}
+
+    @staticmethod
+    def _check(summary: dict) -> str:
+        """Проверяет итог ответа и возвращает имя причины остановки."""
+        if summary["blocked"]:
+            raise LLMError("llm_refusal")
+        finish = summary["finish"].name if summary["finish"] else ""
+        if finish in _GEMINI_REFUSALS:
+            raise LLMError("llm_refusal")
+        if finish not in ("STOP", "MAX_TOKENS"):
+            raise LLMError("llm_unavailable", f"unexpected finish reason: {finish or 'none'}")
+        return finish
+
+    def recommend(
+        self, careers: list[dict], profile: dict, free_text: str, language: str
+    ) -> RecommendationOutcome:
+        started = time.perf_counter()
+        slugs = [career["slug"] for career in careers]
+        config = genai_types.GenerateContentConfig(
+            system_instruction=RECOMMEND_INSTRUCTIONS + catalog_text(careers),
+            response_mime_type="application/json",
+            response_json_schema=_without_additional_properties(recommendation_schema(slugs)),
+            max_output_tokens=16000,
+            thinking_config=genai_types.ThinkingConfig(
+                thinking_level=genai_types.ThinkingLevel.MEDIUM
+            ),
+        )
+        parts: list[str] = []
+        summary: dict = {}
+        for item in self._stream(_recommend_user_message(profile, free_text, language), config):
+            if isinstance(item, dict):
+                summary = item
+            else:
+                parts.append(item)
+
+        if self._check(summary) == "MAX_TOKENS":
+            raise LLMError("llm_bad_output", "response hit max_output_tokens")
+        return RecommendationOutcome(
+            model=summary["model"],
+            usage=_gemini_usage(summary["usage"]),
+            latency_ms=int((time.perf_counter() - started) * 1000),
+            result=parse_recommendation("".join(parts), set(slugs)),
+            stop_reason="STOP",
+        )
+
+    def stream_chat(
+        self, careers: list[dict], context: str, history: list[dict], language: str
+    ) -> Iterator[str | Usage]:
+        """Отдаёт фрагменты текста, последним элементом идёт Usage."""
+        started = time.perf_counter()
+        config = genai_types.GenerateContentConfig(
+            system_instruction=(
+                f"{CHAT_INSTRUCTIONS}{_catalog_titles(careers)}\n\n"
+                f"{_chat_context_text(context, language)}"
+            ),
+            max_output_tokens=8000,
+            thinking_config=genai_types.ThinkingConfig(thinking_level=genai_types.ThinkingLevel.LOW),
+        )
+        # У Gemini ответ модели называется model, а не assistant.
+        contents = [
+            {
+                "role": "model" if message["role"] == "assistant" else "user",
+                "parts": [{"text": message["content"]}],
+            }
+            for message in history
+        ]
+        summary: dict = {}
+        for item in self._stream(contents, config):
+            if isinstance(item, dict):
+                summary = item
+            else:
+                yield item
+
+        # Ответ, обрезанный по длине, в чате показываем как есть.
+        self._check(summary)
+        yield Usage(
+            model=summary["model"],
+            usage=_gemini_usage(summary["usage"]),
+            latency_ms=int((time.perf_counter() - started) * 1000),
+        )
+
+
+LLM = AnthropicLLM | OpenAILLM | GeminiLLM
+_PROVIDER_CLASSES = {"anthropic": AnthropicLLM, "openai": OpenAILLM, "gemini": GeminiLLM}
 
 
 def create_llm(provider: str | None = None, model: str | None = None) -> LLM:
@@ -486,7 +671,7 @@ def create_llm(provider: str | None = None, model: str | None = None) -> LLM:
     # LLM_MODEL относится только к выбранному в настройках провайдеру.
     if provider == settings.llm_provider:
         model = model or settings.llm_model or None
-    return OpenAILLM(model=model) if provider == "openai" else AnthropicLLM(model=model)
+    return _PROVIDER_CLASSES[provider](model=model)
 
 
 @lru_cache

@@ -130,7 +130,7 @@ export interface Metrics {
   languages: Record<string, number>;
   top_careers: [string, number][];
   top_codes: [string, number][];
-  evaluation: { baseline?: EvalSummary; anthropic?: EvalSummary; openai?: EvalSummary } | null;
+  evaluation: { baseline?: EvalSummary; anthropic?: EvalSummary; openai?: EvalSummary; gemini?: EvalSummary } | null;
 }
 
 function headers(json: boolean): HeadersInit {

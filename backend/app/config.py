@@ -17,9 +17,10 @@ class Settings(BaseSettings):
 
     frontend_url: str = "http://localhost:5180"
 
-    llm_provider: Literal["anthropic", "openai"] = "anthropic"
+    llm_provider: Literal["anthropic", "openai", "gemini"] = "anthropic"
     anthropic_api_key: str | None = None
     openai_api_key: str | None = None
+    gemini_api_key: str | None = None
     llm_model: str | None = None
     # Защита бюджета API: запросы к LLM за последние 24 часа.
     user_daily_llm_limit: int = 30

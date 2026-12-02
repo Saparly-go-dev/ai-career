@@ -84,10 +84,11 @@ function MetricsTab() {
   if (!data) return <p className="muted">{t("common.loading")}</p>;
 
   const notRun = t("admin.evalNotRun");
-  const { baseline, anthropic, openai } = data.evaluation ?? {};
+  const { baseline, anthropic, openai, gemini } = data.evaluation ?? {};
   const providers: [string, EvalSummary | undefined][] = [
     ["Claude", anthropic],
     ["OpenAI", openai],
+    ["Gemini", gemini],
   ];
   const ratingRows = ["5", "4", "3", "2", "1"].map(
     (value) => [value, data.rating.distribution[value] ?? 0] as [string, number],

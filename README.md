@@ -9,7 +9,7 @@
 | Интерфейс | React 19, TypeScript, Vite | `frontend/` |
 | API | Python, FastAPI, SQLAlchemy | `backend/app/` |
 | База данных | PostgreSQL | |
-| ИИ | Claude API или OpenAI API: выбор через `LLM_PROVIDER`, модель через `LLM_MODEL` | `backend/app/llm.py` |
+| ИИ | Claude API, OpenAI API или Gemini API: выбор через `LLM_PROVIDER`, модель через `LLM_MODEL` | `backend/app/llm.py` |
 | Оценка качества | скрипт и размеченный набор | `backend/eval/` |
 
 Как формируется рекомендация:
@@ -70,6 +70,7 @@ cd backend && .venv/bin/python -m app.demo_user
 |---|---|---|
 | `anthropic` | `ANTHROPIC_API_KEY` | `claude-opus-5-5` |
 | `openai` | `OPENAI_API_KEY` | `gpt-6.1-sol` |
+| `gemini` | `GEMINI_API_KEY` | `gemini-3.8-flash` |
 
 `LLM_MODEL` меняет модель выбранного сервиса. После изменения `.env` перезапустите бэкенд.
 

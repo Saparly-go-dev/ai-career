@@ -23,6 +23,8 @@ services:
         value: anthropic
       - key: OPENAI_API_KEY
         sync: false
+      - key: GEMINI_API_KEY
+        sync: false
       # Адрес сайта для ссылки в письме о восстановлении пароля
       - key: FRONTEND_URL
         sync: false

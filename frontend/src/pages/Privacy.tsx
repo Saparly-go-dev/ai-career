@@ -6,6 +6,7 @@ import type { StringKey } from "../i18n";
 const PROVIDER_NAMES: Record<string, string> = {
   anthropic: "Anthropic (Claude)",
   openai: "OpenAI",
+  gemini: "Google (Gemini)",
 };
 const SECTIONS = ["collect", "sent", "notSent", "storage", "rights"] as const;
 
