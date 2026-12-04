@@ -3,12 +3,13 @@
 import json
 
 import httpx
+import httpx2
 import pytest
 from google import genai
 from google.genai import types
 
 from app.config import get_settings
-from app.llm import GeminiLLM, LLMError, Usage, create_llm, usage_cost
+from app.llm import GeminiLLM, LLMError, Usage, _gemini_errors, create_llm, get_llm, usage_cost
 
 CAREERS = [
     {
@@ -163,6 +164,90 @@ def test_http_errors(status_code, error, code):
     with pytest.raises(LLMError) as raised:
         make_llm([], status_code=status_code, error=error).recommend(CAREERS, {}, "", "en")
     assert raised.value.code == code
+
+
+def make_routed_llm(responses, fallback_model="gemini-lite", calls=None, retry=None):
+    """Клиент, который отвечает по имени модели в адресе: так видно, какая модель вызвана."""
+
+    def handler(request):
+        model = request.url.path.split("/models/")[1].split(":")[0]
+        if calls is not None:
+            calls.append(model)
+        response = responses[model]
+        if isinstance(response, Exception):
+            raise response
+        if isinstance(response, int):
+            return httpx.Response(response, json={"error": {"code": response, "message": "busy"}})
+        body = "".join(f"data: {json.dumps(item)}\r\n\r\n" for item in response)
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=body.encode())
+
+    client = genai.Client(
+        api_key="test",
+        http_options=types.HttpOptions(
+            httpx_client=httpx.Client(transport=httpx.MockTransport(handler)), retry_options=retry
+        ),
+    )
+    return GeminiLLM(client=client, model="gemini-main", fallback_model=fallback_model)
+
+
+def test_busy_main_model_is_not_retried_when_fallback_exists():
+    calls = []
+    retry = types.HttpRetryOptions(attempts=3, initial_delay=0, max_delay=0, http_status_codes=[503])
+    llm = make_routed_llm({"gemini-main": 503, "gemini-lite": 503}, calls=calls, retry=retry)
+    with pytest.raises(LLMError) as raised:
+        llm.recommend(CAREERS, {}, "", "en")
+    assert raised.value.code == "llm_busy"
+    # Основная модель один раз, запасная со своими повторами.
+    assert calls == ["gemini-main", "gemini-lite", "gemini-lite", "gemini-lite"]
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [429, httpx.RemoteProtocolError("Server disconnected without sending a response.")],
+)
+def test_busy_main_model_falls_back(failure):
+    calls = []
+    llm = make_routed_llm({"gemini-main": failure, "gemini-lite": full_answer()}, calls=calls)
+    outcome = llm.recommend(CAREERS, {}, "", "en")
+    assert outcome.result.recommendations[0].career_slug == "teacher"
+    assert calls == ["gemini-main", "gemini-lite"]
+
+
+def test_dropped_connection_without_fallback_is_busy():
+    error = httpx.ReadTimeout("timed out")
+    with pytest.raises(LLMError) as raised:
+        make_routed_llm({"gemini-main": error}, fallback_model=None).recommend(CAREERS, {}, "", "en")
+    assert raised.value.code == "llm_busy"
+
+
+def test_sdk_transport_errors_are_busy():
+    # Сам SDK ходит в сеть через httpx2: его ошибки не наследуют от httpx.
+    with pytest.raises(LLMError) as raised:
+        with _gemini_errors():
+            raise httpx2.RemoteProtocolError("Server disconnected without sending a response.")
+    assert raised.value.code == "llm_busy"
+
+
+def test_other_errors_do_not_fall_back():
+    calls = []
+    llm = make_routed_llm({"gemini-main": 500, "gemini-lite": full_answer()}, calls=calls)
+    with pytest.raises(LLMError) as raised:
+        llm.recommend(CAREERS, {}, "", "en")
+    assert raised.value.code == "llm_unavailable"
+    assert calls == ["gemini-main"]
+
+
+def test_site_llm_gets_fallback_but_eval_llm_does_not(monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "llm_provider", "gemini")
+    monkeypatch.setattr(settings, "llm_model", "gemini-main")
+    monkeypatch.setattr(settings, "llm_fallback_model", "gemini-lite")
+    get_llm.cache_clear()
+    try:
+        assert get_llm().fallback_model == "gemini-lite"
+    finally:
+        get_llm.cache_clear()
+    assert create_llm().fallback_model is None
 
 
 def test_chat_maps_roles_and_streams_text_then_usage():

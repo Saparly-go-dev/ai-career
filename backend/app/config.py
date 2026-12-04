@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     openai_api_key: str | None = None
     gemini_api_key: str | None = None
     llm_model: str | None = None
+    # Только для Gemini: запасная модель, если основная перегружена или соединение оборвалось.
+    llm_fallback_model: str | None = None
     # Защита бюджета API: запросы к LLM за последние 24 часа.
     user_daily_llm_limit: int = 30
     global_daily_llm_limit: int = 500

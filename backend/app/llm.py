@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 import anthropic
+import httpx
+import httpx2
 import openai
 from google import genai
 from google.genai import errors as genai_errors
@@ -492,6 +494,16 @@ _OPENAI_FINAL_EVENTS = ("response.completed", "response.incomplete", "response.f
 _GEMINI_REFUSALS = {"SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "RECITATION"}
 
 
+# Сколько ждать ответа Gemini. Под нагрузкой сервер иногда молчит, пока соединение не оборвётся
+# (через локальный прокси это 60 секунд), поэтому сдаёмся раньше и переходим к запасной модели.
+GEMINI_TIMEOUT_MS = 30_000
+# SDK ходит в сеть через httpx2, а клиент, переданный снаружи (как в тестах), бывает httpx.
+_TRANSPORT_ERRORS = (httpx.TransportError, httpx2.TransportError)
+_NO_RETRY = genai_types.HttpOptions(
+    timeout=GEMINI_TIMEOUT_MS, retry_options=genai_types.HttpRetryOptions(attempts=1)
+)
+
+
 @contextmanager
 def _gemini_errors() -> Iterator[None]:
     try:
@@ -503,6 +515,9 @@ def _gemini_errors() -> Iterator[None]:
         if error.code in (429, 503):
             raise LLMError("llm_busy", message) from error
         raise LLMError("llm_unavailable", message) from error
+    except _TRANSPORT_ERRORS as error:
+        # Обрыв соединения или таймаут: под нагрузкой Gemini иногда закрывает соединение без ответа.
+        raise LLMError("llm_busy", f"{type(error).__name__}: {error}") from error
 
 
 def _gemini_usage(usage) -> dict:
@@ -534,10 +549,16 @@ def _without_additional_properties(schema):
 class GeminiLLM:
     """Тот же контракт, что у AnthropicLLM, через Gemini API (пакет google-genai)."""
 
-    def __init__(self, client: genai.Client | None = None, model: str | None = None):
+    def __init__(
+        self,
+        client: genai.Client | None = None,
+        model: str | None = None,
+        fallback_model: str | None = None,
+    ):
         self._client = client
         self._api_key = get_settings().gemini_api_key
         self.model = model or DEFAULT_MODELS["gemini"]
+        self.fallback_model = fallback_model if fallback_model != self.model else None
 
     @property
     def client(self) -> genai.Client:
@@ -546,7 +567,8 @@ class GeminiLLM:
                 # Gemini часто отвечает 503 при пиковой нагрузке, такой ответ стоит повторить.
                 # 429 (исчерпана квота) не повторяем: это не пройдёт само за секунды.
                 options = genai_types.HttpOptions(
-                    retry_options=genai_types.HttpRetryOptions(attempts=3, http_status_codes=[503])
+                    timeout=GEMINI_TIMEOUT_MS,
+                    retry_options=genai_types.HttpRetryOptions(attempts=3, http_status_codes=[503]),
                 )
                 self._client = (
                     genai.Client(api_key=self._api_key, http_options=options)
@@ -559,14 +581,37 @@ class GeminiLLM:
         return self._client
 
     def _stream(self, contents, config: genai_types.GenerateContentConfig) -> Iterator[str | dict]:
-        """Отдаёт фрагменты текста, последним элементом словарь со сводкой ответа."""
+        """Отдаёт фрагменты текста, последним элементом словарь со сводкой ответа.
+
+        Если основная модель перегружена и ещё не успела ничего ответить, тот же запрос
+        уходит запасной модели. После первого фрагмента текста переключаться уже нельзя.
+        """
+        models = [self.model] + ([self.fallback_model] if self.fallback_model else [])
+        for index, model in enumerate(models):
+            attempt_config = config
+            if index < len(models) - 1:
+                # Повторы перегруженной модели только тянут время: сразу переходим к запасной.
+                attempt_config = config.model_copy(update={"http_options": _NO_RETRY})
+            sent_text = False
+            try:
+                for item in self._stream_model(model, contents, attempt_config):
+                    sent_text = sent_text or isinstance(item, str)
+                    yield item
+                return
+            except LLMError as error:
+                if error.code != "llm_busy" or sent_text or index == len(models) - 1:
+                    raise
+
+    def _stream_model(
+        self, model_name: str, contents, config: genai_types.GenerateContentConfig
+    ) -> Iterator[str | dict]:
         usage = None
         finish = None
         blocked = None
-        model = self.model
+        model = model_name
         with _gemini_errors():
             for chunk in self.client.models.generate_content_stream(
-                model=self.model, contents=contents, config=config
+                model=model_name, contents=contents, config=config
             ):
                 model = chunk.model_version or model
                 usage = chunk.usage_metadata or usage
@@ -676,4 +721,9 @@ def create_llm(provider: str | None = None, model: str | None = None) -> LLM:
 
 @lru_cache
 def get_llm() -> LLM:
-    return create_llm()
+    """LLM для сайта. Запасная модель только здесь: оценка качества должна мерить одну модель."""
+    llm = create_llm()
+    fallback = get_settings().llm_fallback_model
+    if isinstance(llm, GeminiLLM) and fallback and fallback != llm.model:
+        llm.fallback_model = fallback
+    return llm
